@@ -30,17 +30,21 @@ class _FakeKosDataSource implements KosDataSource {
 Map<String, dynamic> _sampleRow({
   String id = 'kos-1',
   String name = 'Kos Melati',
+  String area = 'Singaraja',
+  String address = 'Jl. Ahmad Yani No. 10',
+  int monthlyPrice = 750000,
+  List<String> facilities = const ['WiFi'],
   int availableRooms = 2,
 }) {
   return {
     'id': id,
     'owner_id': 'owner-1',
     'name': name,
-    'area': 'Singaraja',
-    'address': 'Jl. Ahmad Yani No. 10',
-    'monthly_price': 750000,
+    'area': area,
+    'address': address,
+    'monthly_price': monthlyPrice,
     'type': 'Putri',
-    'facilities': ['WiFi'],
+    'facilities': facilities,
     'description': 'Nyaman dan bersih.',
     'contact_phone': '081234567890',
     'available_rooms': availableRooms,
@@ -192,6 +196,110 @@ void main() {
       expect(provider.detailErrorMessage, isNull);
       expect(provider.isDetailNotFound, isFalse);
       expect(provider.isLoadingDetail, isFalse);
+    });
+  });
+
+  group('KosProvider pencarian dan filter (US02)', () {
+    Future<KosProvider> loadedProvider() async {
+      final provider = KosProvider(
+        repository: KosRepository(
+          dataSource: _FakeKosDataSource(
+            rows: [
+              _sampleRow(
+                id: 'kos-1',
+                name: 'Kos Melati',
+                area: 'Singaraja',
+                address: 'Jl. Ahmad Yani No. 10',
+                monthlyPrice: 600000,
+                facilities: ['WiFi', 'Parkir Motor'],
+              ),
+              _sampleRow(
+                id: 'kos-2',
+                name: 'Kos Anggrek',
+                area: 'Banyuasri',
+                address: 'Jl. Gajah Mada No. 5',
+                monthlyPrice: 900000,
+                facilities: ['WiFi', 'AC', 'Kamar Mandi Dalam'],
+              ),
+              _sampleRow(
+                id: 'kos-3',
+                name: 'Wisma Dahlia',
+                area: 'Panji',
+                address: 'Jl. Udayana No. 22',
+                monthlyPrice: 1200000,
+                facilities: ['WiFi', 'AC', 'Dapur'],
+              ),
+            ],
+          ),
+        ),
+      );
+      await provider.loadPublicKos();
+      return provider;
+    }
+
+    test('US02-AC1 mencari nama, area, dan alamat tanpa peka huruf besar/kecil', () async {
+      final provider = await loadedProvider();
+
+      provider.setSearchQuery('mElAtI');
+      expect(provider.items.map((k) => k.id), ['kos-1']);
+
+      provider.setSearchQuery('banyuasri');
+      expect(provider.items.map((k) => k.id), ['kos-2']);
+
+      provider.setSearchQuery('  UDAYANA  ');
+      expect(provider.items.map((k) => k.id), ['kos-3']);
+    });
+
+    test('US02-AC2 menyaring harga maksimal (inklusif) dan beberapa fasilitas logika DAN', () async {
+      final provider = await loadedProvider();
+
+      provider.applyFilters(maxPrice: 900000);
+      expect(provider.items.map((k) => k.id), ['kos-1', 'kos-2']);
+
+      provider.applyFilters(
+        maxPrice: 900000,
+        facilities: {'WiFi', 'AC'},
+      );
+      expect(provider.items.map((k) => k.id), ['kos-2']);
+      expect(provider.activeFilterCount, 3);
+
+      provider.applyFilters(
+        facilities: {'WiFi', 'Parkir Motor', 'AC'},
+      );
+      expect(provider.items, isEmpty);
+      expect(provider.isEmpty, isTrue);
+      expect(provider.allItems, hasLength(3));
+    });
+
+    test('US02-AC2 mengabaikan harga maksimal <= 0 (dianggap tanpa batas harga)', () async {
+      final provider = await loadedProvider();
+
+      provider.applyFilters(maxPrice: 0);
+      expect(provider.maxPrice, isNull);
+      expect(provider.items, hasLength(3));
+    });
+
+    test('US02-AC3 menandai isEmpty saat hasil pencarian kosong dan resetFilters memulihkan semua kos', () async {
+      final provider = await loadedProvider();
+
+      provider.setSearchQuery('tidak-ada-area');
+      provider.applyFilters(maxPrice: 500000, facilities: {'AC'});
+      expect(provider.items, isEmpty);
+      expect(provider.isEmpty, isTrue);
+      expect(provider.hasActiveFilters, isTrue);
+
+      provider.resetFilters(clearSearch: false);
+      expect(provider.maxPrice, isNull);
+      expect(provider.selectedFacilities, isEmpty);
+      expect(provider.searchQuery, 'tidak-ada-area');
+      expect(provider.items, isEmpty);
+
+      provider.resetFilters();
+      expect(provider.searchQuery, isEmpty);
+      expect(provider.hasActiveFilters, isFalse);
+      expect(provider.activeFilterCount, 0);
+      expect(provider.items, hasLength(3));
+      expect(provider.isEmpty, isFalse);
     });
   });
 }
