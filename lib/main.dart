@@ -3,7 +3,9 @@ import 'package:provider/provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'config/app_config.dart';
+import 'providers/auth_provider.dart';
 import 'providers/kos_provider.dart';
+import 'repositories/auth_repository.dart';
 import 'repositories/kos_repository.dart';
 import 'screens/kos_list_screen.dart';
 
@@ -21,7 +23,7 @@ Future<void> main() async {
     return;
   }
 
-  runApp(const MyApp());
+  runApp(MyApp(authRepository: AuthRepository()));
 }
 
 class ConfigErrorApp extends StatelessWidget {
@@ -59,9 +61,14 @@ class ConfigErrorApp extends StatelessWidget {
 }
 
 class MyApp extends StatelessWidget {
-  const MyApp({super.key, this.kosRepository});
+  const MyApp({
+    super.key,
+    this.kosRepository,
+    this.authRepository,
+  });
 
   final KosRepository? kosRepository;
+  final AuthRepository? authRepository;
 
   @override
   Widget build(BuildContext context) {
@@ -69,6 +76,9 @@ class MyApp extends StatelessWidget {
       providers: [
         ChangeNotifierProvider(
           create: (_) => KosProvider(repository: kosRepository),
+        ),
+        ChangeNotifierProvider(
+          create: (_) => AuthProvider(repository: authRepository),
         ),
       ],
       child: MaterialApp(
