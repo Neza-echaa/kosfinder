@@ -5,18 +5,40 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kosfinder/main.dart';
 import 'package:kosfinder/models/owner_profile.dart';
 import 'package:kosfinder/providers/auth_provider.dart';
+import 'package:kosfinder/providers/kos_provider.dart';
+import 'package:kosfinder/providers/my_kos_provider.dart';
 import 'package:kosfinder/repositories/auth_repository.dart';
 import 'package:kosfinder/repositories/kos_repository.dart';
 import 'package:kosfinder/screens/auth_screen.dart';
 import 'package:provider/provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-class _EmptyKosDataSource implements KosDataSource {
+class _EmptyKosDataSource implements KosDataSource, OwnerKosDataSource {
   @override
   Future<List<Map<String, dynamic>>> fetchPublicKosRows() async => const [];
 
   @override
   Future<Map<String, dynamic>?> fetchKosRowById(String id) async => null;
+
+  @override
+  Future<List<Map<String, dynamic>>> fetchMyKosRows(String ownerId) async =>
+      const [];
+
+  @override
+  Future<Map<String, dynamic>> insertKosRow(
+    Map<String, dynamic> payload,
+  ) async =>
+      payload;
+
+  @override
+  Future<Map<String, dynamic>?> updateKosRow(
+    String id,
+    Map<String, dynamic> payload,
+  ) async =>
+      null;
+
+  @override
+  Future<Map<String, dynamic>?> deleteKosRow(String id) async => null;
 }
 
 class _FakeAuthDataSource implements AuthDataSource {
@@ -56,11 +78,22 @@ class _FakeAuthDataSource implements AuthDataSource {
 }
 
 Widget _wrapWithHost(AuthDataSource authDataSource) {
-  final authProvider = AuthProvider(
-    repository: AuthRepository(dataSource: authDataSource),
-  );
-  return ChangeNotifierProvider.value(
-    value: authProvider,
+  final emptyKos = _EmptyKosDataSource();
+  final kosRepo = KosRepository(dataSource: emptyKos, ownerDataSource: emptyKos);
+  return MultiProvider(
+    providers: [
+      ChangeNotifierProvider(
+        create: (_) => AuthProvider(
+          repository: AuthRepository(dataSource: authDataSource),
+        ),
+      ),
+      ChangeNotifierProvider(
+        create: (_) => KosProvider(repository: kosRepo),
+      ),
+      ChangeNotifierProvider(
+        create: (_) => MyKosProvider(repository: kosRepo),
+      ),
+    ],
     child: MaterialApp(
       home: Builder(
         builder: (context) => Scaffold(

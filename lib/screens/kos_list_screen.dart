@@ -82,13 +82,15 @@ class _KosListScreenState extends State<KosListScreen> {
             icon: Icon(
               isAuthenticated ? Icons.person : Icons.person_outline,
             ),
-            onPressed: () {
-              Navigator.of(context).push(
+            onPressed: () async {
+              await Navigator.of(context).push(
                 MaterialPageRoute(
                   builder: (_) =>
                       isAuthenticated ? const MyKosScreen() : const AuthScreen(),
                 ),
               );
+              if (!mounted) return;
+              await provider.loadPublicKos();
             },
           ),
           IconButton(

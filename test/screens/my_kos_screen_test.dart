@@ -8,16 +8,72 @@ import 'package:kosfinder/providers/auth_provider.dart';
 import 'package:kosfinder/repositories/auth_repository.dart';
 import 'package:kosfinder/repositories/kos_repository.dart';
 import 'package:kosfinder/screens/auth_screen.dart';
+import 'package:kosfinder/screens/kos_form_screen.dart';
 import 'package:kosfinder/screens/kos_list_screen.dart';
 import 'package:kosfinder/screens/my_kos_screen.dart';
 import 'package:provider/provider.dart';
 
-class _EmptyKosDataSource implements KosDataSource {
-  @override
-  Future<List<Map<String, dynamic>>> fetchPublicKosRows() async => const [];
+class _InMemoryKosDataSource implements KosDataSource, OwnerKosDataSource {
+  _InMemoryKosDataSource({List<Map<String, dynamic>>? initialRows})
+      : rows = List<Map<String, dynamic>>.from(initialRows ?? const []);
+
+  final List<Map<String, dynamic>> rows;
+  Exception? deleteError;
+  int _nextId = 1;
 
   @override
-  Future<Map<String, dynamic>?> fetchKosRowById(String id) async => null;
+  Future<List<Map<String, dynamic>>> fetchPublicKosRows() async =>
+      List<Map<String, dynamic>>.from(rows);
+
+  @override
+  Future<Map<String, dynamic>?> fetchKosRowById(String id) async {
+    for (final row in rows) {
+      if (row['id'] == id) return row;
+    }
+    return null;
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> fetchMyKosRows(String ownerId) async =>
+      rows.where((row) => row['owner_id'] == ownerId).toList();
+
+  @override
+  Future<Map<String, dynamic>> insertKosRow(
+    Map<String, dynamic> payload,
+  ) async {
+    final created = {
+      'id': 'kos-new-${_nextId++}',
+      'owner_id': 'owner-1',
+      ...payload,
+      'profiles': {'name': 'Ibu Sari'},
+    };
+    rows.insert(0, created);
+    return created;
+  }
+
+  @override
+  Future<Map<String, dynamic>?> updateKosRow(
+    String id,
+    Map<String, dynamic> payload,
+  ) async {
+    final index = rows.indexWhere((row) => row['id'] == id);
+    if (index == -1) return null;
+    final updated = {
+      ...rows[index],
+      ...payload,
+    };
+    rows[index] = updated;
+    return updated;
+  }
+
+  @override
+  Future<Map<String, dynamic>?> deleteKosRow(String id) async {
+    if (deleteError != null) throw deleteError!;
+    final index = rows.indexWhere((row) => row['id'] == id);
+    if (index == -1) return null;
+    rows.removeAt(index);
+    return {'id': id};
+  }
 }
 
 class _FakeAuthDataSource implements AuthDataSource {
@@ -55,6 +111,46 @@ class _FakeAuthDataSource implements AuthDataSource {
   }
 }
 
+Map<String, dynamic> _sampleRow({
+  String id = 'kos-1',
+  String ownerId = 'owner-1',
+  String name = 'Kos Melati',
+  int availableRooms = 2,
+}) {
+  return {
+    'id': id,
+    'owner_id': ownerId,
+    'name': name,
+    'area': 'Singaraja',
+    'address': 'Jl. Ahmad Yani No. 10',
+    'monthly_price': 750000,
+    'type': 'Putri',
+    'facilities': ['WiFi'],
+    'description': 'Nyaman dan dekat kampus.',
+    'contact_phone': '081234567890',
+    'available_rooms': availableRooms,
+    'profiles': {'name': 'Ibu Sari'},
+  };
+}
+
+Future<void> _enterVisible(
+  WidgetTester tester,
+  Finder finder,
+  String text,
+) async {
+  await tester.ensureVisible(finder);
+  await tester.pumpAndSettle();
+  await tester.enterText(finder, text);
+  await tester.pumpAndSettle();
+}
+
+Future<void> _tapVisible(WidgetTester tester, Finder finder) async {
+  await tester.ensureVisible(finder);
+  await tester.pumpAndSettle();
+  await tester.tap(finder);
+  await tester.pumpAndSettle();
+}
+
 void main() {
   testWidgets('MyKosScreen memproteksi akses bila pemilik belum login', (
     tester,
@@ -90,13 +186,12 @@ void main() {
       final fakeAuth = _FakeAuthDataSource();
       await tester.pumpWidget(
         MyApp(
-          kosRepository: KosRepository(dataSource: _EmptyKosDataSource()),
+          kosRepository: KosRepository(dataSource: _InMemoryKosDataSource()),
           authRepository: AuthRepository(dataSource: fakeAuth),
         ),
       );
       await tester.pumpAndSettle();
 
-      // Belum login -> ikon Pemilik membuka AuthScreen
       await tester.tap(find.byTooltip('Pemilik'));
       await tester.pumpAndSettle();
       expect(find.byType(AuthScreen), findsOneWidget);
@@ -112,11 +207,9 @@ void main() {
       await tester.tap(find.widgetWithText(FilledButton, 'Masuk'));
       await tester.pumpAndSettle();
 
-      // Masuk sukses -> diarahkan ke MyKosScreen
       expect(find.byType(MyKosScreen), findsOneWidget);
       expect(find.text('Halo, Ibu Sari'), findsOneWidget);
 
-      // Logout -> kembali ke KosListScreen & sesi berakhir
       await tester.tap(find.byTooltip('Keluar'));
       await tester.pumpAndSettle();
 
@@ -124,7 +217,6 @@ void main() {
       expect(fakeAuth.currentOwner, isNull);
       expect(find.text('Berhasil keluar dari akun.'), findsOneWidget);
 
-      // Ikon Pemilik kembali membuka AuthScreen
       await tester.tap(find.byTooltip('Pemilik'));
       await tester.pumpAndSettle();
       expect(find.byType(AuthScreen), findsOneWidget);
@@ -141,7 +233,7 @@ void main() {
 
       await tester.pumpWidget(
         MyApp(
-          kosRepository: KosRepository(dataSource: _EmptyKosDataSource()),
+          kosRepository: KosRepository(dataSource: _InMemoryKosDataSource()),
           authRepository: AuthRepository(dataSource: fakeAuth),
         ),
       );
@@ -163,6 +255,160 @@ void main() {
         ),
         findsOneWidget,
       );
+    },
+  );
+
+  testWidgets(
+    'US05-AC1, US06-AC1, US07-AC1, US07-AC2: tambah, edit, batal hapus, hapus permanen, dan sinkron ke daftar publik',
+    (tester) async {
+      final ds = _InMemoryKosDataSource(initialRows: []);
+      final fakeAuth = _FakeAuthDataSource(
+        currentOwner: const OwnerProfile(id: 'owner-1', name: 'Ibu Sari'),
+      );
+
+      await tester.pumpWidget(
+        MyApp(
+          kosRepository: KosRepository(dataSource: ds, ownerDataSource: ds),
+          authRepository: AuthRepository(dataSource: fakeAuth),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byTooltip('Kos Saya'));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('Belum ada kos. Ketuk Tambah Kos untuk mulai.'),
+        findsOneWidget,
+      );
+
+      // Tambah kos baru
+      await tester.tap(find.text('Tambah Kos'));
+      await tester.pumpAndSettle();
+      expect(find.byType(KosFormScreen), findsOneWidget);
+
+      await _enterVisible(
+        tester,
+        find.widgetWithText(TextFormField, 'Nama Kos'),
+        'Kos Mawar Baru',
+      );
+      await _enterVisible(
+        tester,
+        find.widgetWithText(TextFormField, 'Area'),
+        'Panji',
+      );
+      await _enterVisible(
+        tester,
+        find.widgetWithText(TextFormField, 'Alamat Lengkap'),
+        'Jl. Udayana No. 1',
+      );
+      await _enterVisible(
+        tester,
+        find.widgetWithText(TextFormField, 'Harga Bulanan'),
+        '800000',
+      );
+      await _tapVisible(tester, find.byType(DropdownButtonFormField<String>));
+      await tester.tap(find.text('Putri').last);
+      await tester.pumpAndSettle();
+      await _enterVisible(
+        tester,
+        find.widgetWithText(TextFormField, 'Deskripsi Singkat'),
+        'Bersih dan tenang.',
+      );
+      await _enterVisible(
+        tester,
+        find.widgetWithText(TextFormField, 'Nomor Kontak WA/Telepon'),
+        '081234567890',
+      );
+      await _enterVisible(
+        tester,
+        find.widgetWithText(TextFormField, 'Sisa Kamar'),
+        '2',
+      );
+      await _tapVisible(tester, find.text('Simpan Kos'));
+
+      expect(find.byType(MyKosScreen), findsOneWidget);
+      expect(find.text('Kos Mawar Baru'), findsOneWidget);
+      expect(find.text('1 kos dikelola'), findsOneWidget);
+
+      // Tunggu SnackBar tambah selesai agar tidak menutupi tombol di layar Edit
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+
+      // Edit sisa kamar -> 0 (Penuh)
+      await _tapVisible(tester, find.text('Edit'));
+      await _enterVisible(
+        tester,
+        find.widgetWithText(TextFormField, 'Sisa Kamar'),
+        '0',
+      );
+      await _tapVisible(tester, find.text('Simpan Perubahan'));
+
+      expect(find.text('Penuh'), findsOneWidget);
+
+      // Batal hapus (US07-AC2)
+      await _tapVisible(tester, find.text('Hapus'));
+      expect(find.text('Hapus Kos?'), findsOneWidget);
+      await tester.tap(find.text('Batal'));
+      await tester.pumpAndSettle();
+      expect(find.text('Kos Mawar Baru'), findsOneWidget);
+
+      // Kembali ke daftar publik -> pastikan perubahan sudah tampil
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.text('Kos Mawar Baru'), findsOneWidget);
+      expect(find.text('Penuh'), findsOneWidget);
+
+      // Masuk kembali ke Kos Saya dan hapus permanen (US07-AC1)
+      await tester.tap(find.byTooltip('Kos Saya'));
+      await tester.pumpAndSettle();
+      await _tapVisible(tester, find.text('Hapus'));
+      await tester.tap(find.widgetWithText(FilledButton, 'Hapus'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Kos Mawar Baru'), findsNothing);
+      expect(find.text('0 kos dikelola'), findsOneWidget);
+      expect(ds.rows, isEmpty);
+
+      // Kembali ke daftar publik -> kos sudah hilang
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.text('Belum ada kos ditemukan'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'US07-AC3 gagal hapus saat offline menampilkan SnackBar error ramah dengan Coba Lagi',
+    (tester) async {
+      final ds = _InMemoryKosDataSource(initialRows: [_sampleRow()])
+        ..deleteError = const SocketException('Offline');
+      final fakeAuth = _FakeAuthDataSource(
+        currentOwner: const OwnerProfile(id: 'owner-1', name: 'Ibu Sari'),
+      );
+
+      await tester.pumpWidget(
+        MyApp(
+          kosRepository: KosRepository(dataSource: ds, ownerDataSource: ds),
+          authRepository: AuthRepository(dataSource: fakeAuth),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byTooltip('Kos Saya'));
+      await tester.pumpAndSettle();
+
+      await _tapVisible(tester, find.text('Hapus'));
+      await tester.tap(find.widgetWithText(FilledButton, 'Hapus'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Kos Melati'), findsOneWidget);
+      expect(
+        find.text(
+          'Tidak dapat terhubung ke internet. Periksa koneksi lalu coba lagi.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Coba Lagi'), findsOneWidget);
     },
   );
 }

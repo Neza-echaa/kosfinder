@@ -1,26 +1,133 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../models/kos.dart';
+import '../models/owner_profile.dart';
 import '../providers/auth_provider.dart';
+import '../providers/kos_provider.dart';
+import '../providers/my_kos_provider.dart';
+import '../widgets/empty_state.dart';
+import '../widgets/error_state.dart';
+import '../widgets/kos_card.dart';
 import 'auth_screen.dart';
+import 'kos_form_screen.dart';
 
-/// Kerangka halaman terpisah "Kos Saya" yang dilindungi sesi login (`US04-AC2`).
-class MyKosScreen extends StatelessWidget {
+/// Halaman terpisah "Kos Saya" yang dilindungi sesi login untuk mengelola
+/// kos milik pemilik aktif (`US04-AC2`, `US05`, `US06`, `US07`).
+class MyKosScreen extends StatefulWidget {
   const MyKosScreen({super.key});
 
-  Future<void> _handleLogout(BuildContext context) async {
+  @override
+  State<MyKosScreen> createState() => _MyKosScreenState();
+}
+
+class _MyKosScreenState extends State<MyKosScreen> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final owner = context.read<AuthProvider>().currentOwner;
+      if (owner != null) {
+        context.read<MyKosProvider>().loadMyKos(owner.id);
+      }
+    });
+  }
+
+  Future<void> _refreshPublicKos() async {
+    if (!mounted) return;
+    await context.read<KosProvider>().loadPublicKos();
+  }
+
+  Future<void> _handleLogout() async {
     final authProvider = context.read<AuthProvider>();
     if (authProvider.isLoading) return;
 
     final success = await authProvider.signOut();
-    if (!context.mounted) return;
+    if (!mounted) return;
 
     final messenger = ScaffoldMessenger.of(context)..hideCurrentSnackBar();
     if (!success) {
       messenger.showSnackBar(
         SnackBar(
           content: Text(
-            authProvider.errorMessage ?? 'Gagal keluar dari akun. Silakan coba lagi.',
+            authProvider.errorMessage ??
+                'Gagal keluar dari akun. Silakan coba lagi.',
+          ),
+        ),
+      );
+      return;
+    }
+
+    context.read<MyKosProvider>().clear();
+    messenger.showSnackBar(
+      const SnackBar(content: Text('Berhasil keluar dari akun.')),
+    );
+    Navigator.of(context).popUntil((route) => route.isFirst);
+  }
+
+  Future<void> _openAddForm() async {
+    final created = await Navigator.of(context).push<Kos?>(
+      MaterialPageRoute(builder: (_) => const KosFormScreen()),
+    );
+    if (created == null || !mounted) return;
+    await _refreshPublicKos();
+  }
+
+  Future<void> _openEditForm(Kos kos) async {
+    final updated = await Navigator.of(context).push<Kos?>(
+      MaterialPageRoute(builder: (_) => KosFormScreen(existingKos: kos)),
+    );
+    if (updated == null || !mounted) return;
+    await _refreshPublicKos();
+  }
+
+  Future<void> _confirmAndDelete(Kos kos) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Hapus Kos?'),
+        content: Text(
+          'Kos "${kos.name}" akan dihapus permanen dan tidak lagi tampil di daftar publik. '
+          'Lanjutkan?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(dialogContext).colorScheme.error,
+              foregroundColor: Theme.of(dialogContext).colorScheme.onError,
+            ),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Hapus'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true || !mounted) return;
+    await _deleteKos(kos);
+  }
+
+  Future<void> _deleteKos(Kos kos) async {
+    final myKosProvider = context.read<MyKosProvider>();
+    final success = await myKosProvider.deleteKos(kos.id);
+    if (!mounted) return;
+
+    final messenger = ScaffoldMessenger.of(context)..hideCurrentSnackBar();
+    if (!success) {
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            myKosProvider.actionErrorMessage ??
+                'Gagal menghapus kos. Silakan coba lagi.',
+          ),
+          action: SnackBarAction(
+            label: 'Coba Lagi',
+            onPressed: () => _deleteKos(kos),
           ),
         ),
       );
@@ -28,9 +135,9 @@ class MyKosScreen extends StatelessWidget {
     }
 
     messenger.showSnackBar(
-      const SnackBar(content: Text('Berhasil keluar dari akun.')),
+      SnackBar(content: Text('Kos "${kos.name}" berhasil dihapus.')),
     );
-    Navigator.of(context).popUntil((route) => route.isFirst);
+    await _refreshPublicKos();
   }
 
   @override
@@ -81,6 +188,8 @@ class MyKosScreen extends StatelessWidget {
       );
     }
 
+    final myKosProvider = context.watch<MyKosProvider>();
+
     return Scaffold(
       appBar: AppBar(
         title: const Text('Kos Saya'),
@@ -94,63 +203,127 @@ class MyKosScreen extends StatelessWidget {
                     child: CircularProgressIndicator(strokeWidth: 2),
                   )
                 : const Icon(Icons.logout),
-            onPressed: authProvider.isLoading
-                ? null
-                : () => _handleLogout(context),
+            onPressed: authProvider.isLoading ? null : _handleLogout,
           ),
         ],
       ),
-      body: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Card(
-              margin: EdgeInsets.zero,
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Row(
-                  children: [
-                    CircleAvatar(
-                      backgroundColor: colorScheme.primaryContainer,
-                      foregroundColor: colorScheme.onPrimaryContainer,
-                      child: const Icon(Icons.person_outline),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: myKosProvider.isSubmitting ? null : _openAddForm,
+        icon: const Icon(Icons.add),
+        label: const Text('Tambah Kos'),
+      ),
+      body: _buildBody(context, owner, myKosProvider),
+    );
+  }
+
+  Widget _buildBody(
+    BuildContext context,
+    OwnerProfile owner,
+    MyKosProvider myKosProvider,
+  ) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+
+    if (myKosProvider.isLoading && !myKosProvider.hasLoaded) {
+      return const Center(child: CircularProgressIndicator());
+    }
+
+    if (myKosProvider.hasError) {
+      return ErrorState(
+        message: myKosProvider.errorMessage!,
+        onRetry: () => myKosProvider.loadMyKos(owner.id),
+      );
+    }
+
+    return RefreshIndicator(
+      onRefresh: () => myKosProvider.loadMyKos(owner.id),
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
+        children: [
+          Card(
+            margin: EdgeInsets.zero,
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Row(
+                children: [
+                  CircleAvatar(
+                    backgroundColor: colorScheme.primaryContainer,
+                    foregroundColor: colorScheme.onPrimaryContainer,
+                    child: const Icon(Icons.person_outline),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Halo, ${owner.name}',
+                          style: theme.textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          '${myKosProvider.items.length} kos dikelola',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
                     ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Halo, ${owner.name}',
-                            style: theme.textTheme.titleMedium?.copyWith(
-                              fontWeight: FontWeight.w600,
-                            ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+          if (myKosProvider.isEmpty)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 48),
+              child: EmptyState(
+                message: 'Belum ada kos. Ketuk Tambah Kos untuk mulai.',
+              ),
+            )
+          else
+            ...myKosProvider.items.map(
+              (kos) => Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    KosCard(
+                      kos: kos,
+                      onTap: () => _openEditForm(kos),
+                    ),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: [
+                        TextButton.icon(
+                          onPressed: myKosProvider.isSubmitting
+                              ? null
+                              : () => _openEditForm(kos),
+                          icon: const Icon(Icons.edit_outlined, size: 18),
+                          label: const Text('Edit'),
+                        ),
+                        const SizedBox(width: 4),
+                        TextButton.icon(
+                          style: TextButton.styleFrom(
+                            foregroundColor: colorScheme.error,
                           ),
-                          const SizedBox(height: 2),
-                          Text(
-                            'Pemilik Kos',
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: colorScheme.onSurfaceVariant,
-                            ),
-                          ),
-                        ],
-                      ),
+                          onPressed: myKosProvider.isSubmitting
+                              ? null
+                              : () => _confirmAndDelete(kos),
+                          icon: const Icon(Icons.delete_outline, size: 18),
+                          label: const Text('Hapus'),
+                        ),
+                      ],
                     ),
                   ],
                 ),
               ),
             ),
-            const Expanded(
-              child: Center(
-                child: Text(
-                  'Daftar dan pengelolaan kos milik Anda akan hadir di tahap berikutnya.',
-                  textAlign: TextAlign.center,
-                ),
-              ),
-            ),
-          ],
-        ),
+        ],
       ),
     );
   }
