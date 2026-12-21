@@ -15,14 +15,90 @@ class KosRepositoryException implements Exception {
   String toString() => message;
 }
 
-/// Kontrak sumber data kos agar [KosRepository] mudah diuji tanpa jaringan.
+/// Data input untuk menambah atau mengubah kos (tanpa `id` maupun `owner_id`).
+class KosInput {
+  const KosInput({
+    required this.name,
+    required this.area,
+    required this.address,
+    required this.monthlyPrice,
+    required this.type,
+    required this.facilities,
+    required this.description,
+    required this.contactPhone,
+    required this.availableRooms,
+  });
+
+  final String name;
+  final String area;
+  final String address;
+  final int monthlyPrice;
+  final String type;
+  final List<String> facilities;
+  final String description;
+  final String contactPhone;
+  final int availableRooms;
+
+  static final RegExp _phoneRegex = RegExp(r'^[0-9]{9,}$');
+
+  /// Memvalidasi seluruh aturan wajib PRD; mengembalikan pesan error bila tidak valid.
+  String? validate() {
+    if (name.trim().isEmpty) return 'Nama kos wajib diisi.';
+    if (area.trim().isEmpty) return 'Area wajib diisi.';
+    if (address.trim().isEmpty) return 'Alamat lengkap wajib diisi.';
+    if (monthlyPrice <= 0) return 'Harga bulanan harus lebih dari 0.';
+    if (!kKosTypes.contains(type)) return 'Tipe kos tidak valid.';
+    if (facilities.any((f) => !kKosFacilities.contains(f))) {
+      return 'Daftar fasilitas mengandung pilihan tidak valid.';
+    }
+    if (description.trim().isEmpty) return 'Deskripsi singkat wajib diisi.';
+    final trimmedPhone = contactPhone.trim();
+    if (trimmedPhone.isEmpty) return 'Nomor kontak WA/telepon wajib diisi.';
+    if (!_phoneRegex.hasMatch(trimmedPhone)) {
+      return 'Nomor kontak hanya boleh berisi angka minimal 9 digit.';
+    }
+    if (availableRooms < 0) return 'Sisa kamar tidak boleh kurang dari 0.';
+    return null;
+  }
+
+  /// Konversi ke payload kolom tabel `public.kos`.
+  Map<String, dynamic> toPayload() {
+    return {
+      'name': name.trim(),
+      'area': area.trim(),
+      'address': address.trim(),
+      'monthly_price': monthlyPrice,
+      'type': type,
+      'facilities': facilities.toSet().toList(),
+      'description': description.trim(),
+      'contact_phone': contactPhone.trim(),
+      'available_rooms': availableRooms,
+    };
+  }
+}
+
+/// Kontrak sumber data kos publik agar [KosRepository] mudah diuji tanpa jaringan.
 abstract class KosDataSource {
   Future<List<Map<String, dynamic>>> fetchPublicKosRows();
   Future<Map<String, dynamic>?> fetchKosRowById(String id);
 }
 
-/// Implementasi [KosDataSource] yang terhubung ke Supabase Postgres.
-class SupabaseKosDataSource implements KosDataSource {
+/// Kontrak sumber data operasi milik pemilik (`US05`–`US07`).
+///
+/// Dipisah dari [KosDataSource] agar test lama yang hanya mengimplementasi
+/// baca publik tetap kompatibel tanpa diubah.
+abstract class OwnerKosDataSource {
+  Future<List<Map<String, dynamic>>> fetchMyKosRows(String ownerId);
+  Future<Map<String, dynamic>> insertKosRow(Map<String, dynamic> payload);
+  Future<Map<String, dynamic>?> updateKosRow(
+    String id,
+    Map<String, dynamic> payload,
+  );
+  Future<Map<String, dynamic>?> deleteKosRow(String id);
+}
+
+/// Implementasi [KosDataSource] dan [OwnerKosDataSource] yang terhubung ke Supabase.
+class SupabaseKosDataSource implements KosDataSource, OwnerKosDataSource {
   SupabaseKosDataSource([SupabaseClient? client])
       : _client = client ?? Supabase.instance.client;
 
@@ -48,16 +124,72 @@ class SupabaseKosDataSource implements KosDataSource {
         .eq('id', id)
         .maybeSingle();
   }
+
+  @override
+  Future<List<Map<String, dynamic>>> fetchMyKosRows(String ownerId) async {
+    final response = await _client
+        .from('kos')
+        .select(selectWithOwner)
+        .eq('owner_id', ownerId)
+        .order('created_at', ascending: false);
+    return List<Map<String, dynamic>>.from(response);
+  }
+
+  @override
+  Future<Map<String, dynamic>> insertKosRow(
+    Map<String, dynamic> payload,
+  ) async {
+    return await _client
+        .from('kos')
+        .insert(payload)
+        .select(selectWithOwner)
+        .single();
+  }
+
+  @override
+  Future<Map<String, dynamic>?> updateKosRow(
+    String id,
+    Map<String, dynamic> payload,
+  ) async {
+    return await _client
+        .from('kos')
+        .update(payload)
+        .eq('id', id)
+        .select(selectWithOwner)
+        .maybeSingle();
+  }
+
+  @override
+  Future<Map<String, dynamic>?> deleteKosRow(String id) async {
+    return await _client
+        .from('kos')
+        .delete()
+        .eq('id', id)
+        .select('id')
+        .maybeSingle();
+  }
 }
 
-/// Repository untuk membaca data kos publik dan detail kos.
+/// Repository untuk membaca data kos publik/detail serta mengelola "Kos Saya".
 class KosRepository {
-  KosRepository({KosDataSource? dataSource}) : _customDataSource = dataSource;
+  KosRepository({
+    KosDataSource? dataSource,
+    OwnerKosDataSource? ownerDataSource,
+  })  : _customDataSource = dataSource,
+        _customOwnerDataSource = ownerDataSource;
 
   final KosDataSource? _customDataSource;
+  final OwnerKosDataSource? _customOwnerDataSource;
 
   KosDataSource get _dataSource =>
       _customDataSource ?? SupabaseKosDataSource();
+
+  OwnerKosDataSource get _ownerDataSource {
+    if (_customOwnerDataSource != null) return _customOwnerDataSource;
+    final Object? ds = _customDataSource;
+    if (ds is OwnerKosDataSource) return ds;
+    return SupabaseKosDataSource();
+  }
 
   /// Mengambil seluruh daftar kos publik (termasuk yang penuh) beserta nama pemilik.
   Future<List<Kos>> fetchPublicKos() async {
@@ -116,5 +248,162 @@ class KosRepository {
         'Terjadi kesalahan saat memuat detail kos. Silakan coba lagi.',
       );
     }
+  }
+
+  /// Mengambil daftar kos milik [ownerId] untuk halaman `"Kos Saya"`.
+  Future<List<Kos>> fetchMyKos(String ownerId) async {
+    final trimmedOwnerId = ownerId.trim();
+    if (trimmedOwnerId.isEmpty) {
+      return const [];
+    }
+
+    try {
+      final rows = await _ownerDataSource.fetchMyKosRows(trimmedOwnerId);
+      return rows.map(Kos.fromJson).toList();
+    } on PostgrestException catch (e) {
+      throw KosRepositoryException(
+        _mapPostgrestException(e, 'Gagal memuat daftar kos Anda.'),
+      );
+    } on SocketException {
+      throw const KosRepositoryException(
+        'Tidak dapat terhubung ke internet. Periksa koneksi lalu coba lagi.',
+      );
+    } on TimeoutException {
+      throw const KosRepositoryException(
+        'Koneksi ke server terlalu lama. Silakan coba lagi.',
+      );
+    } on Exception {
+      throw const KosRepositoryException(
+        'Terjadi kesalahan saat memuat daftar kos Anda. Silakan coba lagi.',
+      );
+    }
+  }
+
+  /// Menambahkan kos baru milik pemilik yang sedang login (`US05-AC1`).
+  Future<Kos> createKos(KosInput input) async {
+    final validationError = input.validate();
+    if (validationError != null) {
+      throw KosRepositoryException(validationError);
+    }
+
+    try {
+      final row = await _ownerDataSource.insertKosRow(input.toPayload());
+      return Kos.fromJson(row);
+    } on KosRepositoryException {
+      rethrow;
+    } on PostgrestException catch (e) {
+      throw KosRepositoryException(
+        _mapPostgrestException(e, 'Gagal menyimpan kos baru.'),
+      );
+    } on SocketException {
+      throw const KosRepositoryException(
+        'Tidak dapat terhubung ke internet. Periksa koneksi lalu coba lagi.',
+      );
+    } on TimeoutException {
+      throw const KosRepositoryException(
+        'Koneksi ke server terlalu lama. Silakan coba lagi.',
+      );
+    } on Exception {
+      throw const KosRepositoryException(
+        'Terjadi kesalahan saat menyimpan kos baru. Silakan coba lagi.',
+      );
+    }
+  }
+
+  /// Mengubah data kos milik sendiri (`US06-AC1`, `US06-AC2`).
+  ///
+  /// Melempar [KosRepositoryException] bila server mengembalikan 0 baris
+  /// (mis. ditolak RLS karena bukan pemilik atau kos sudah dihapus).
+  Future<Kos> updateKos(String id, KosInput input) async {
+    final trimmedId = id.trim();
+    if (trimmedId.isEmpty) {
+      throw const KosRepositoryException('ID kos tidak valid.');
+    }
+    final validationError = input.validate();
+    if (validationError != null) {
+      throw KosRepositoryException(validationError);
+    }
+
+    try {
+      final row = await _ownerDataSource.updateKosRow(
+        trimmedId,
+        input.toPayload(),
+      );
+      if (row == null) {
+        throw const KosRepositoryException(
+          'Kos tidak ditemukan atau Anda tidak memiliki izin untuk mengubah kos ini.',
+        );
+      }
+      return Kos.fromJson(row);
+    } on KosRepositoryException {
+      rethrow;
+    } on PostgrestException catch (e) {
+      throw KosRepositoryException(
+        _mapPostgrestException(e, 'Gagal memperbarui data kos.'),
+      );
+    } on SocketException {
+      throw const KosRepositoryException(
+        'Tidak dapat terhubung ke internet. Periksa koneksi lalu coba lagi.',
+      );
+    } on TimeoutException {
+      throw const KosRepositoryException(
+        'Koneksi ke server terlalu lama. Silakan coba lagi.',
+      );
+    } on Exception {
+      throw const KosRepositoryException(
+        'Terjadi kesalahan saat memperbarui data kos. Silakan coba lagi.',
+      );
+    }
+  }
+
+  /// Menghapus permanen kos milik sendiri (`US07-AC1`, `US07-AC3`).
+  ///
+  /// Melempar [KosRepositoryException] bila server mengembalikan 0 baris
+  /// (mis. ditolak RLS karena bukan pemilik atau kos sudah dihapus).
+  Future<void> deleteKos(String id) async {
+    final trimmedId = id.trim();
+    if (trimmedId.isEmpty) {
+      throw const KosRepositoryException('ID kos tidak valid.');
+    }
+
+    try {
+      final deleted = await _ownerDataSource.deleteKosRow(trimmedId);
+      if (deleted == null) {
+        throw const KosRepositoryException(
+          'Kos tidak ditemukan atau Anda tidak memiliki izin untuk menghapus kos ini.',
+        );
+      }
+    } on KosRepositoryException {
+      rethrow;
+    } on PostgrestException catch (e) {
+      throw KosRepositoryException(
+        _mapPostgrestException(e, 'Gagal menghapus kos.'),
+      );
+    } on SocketException {
+      throw const KosRepositoryException(
+        'Tidak dapat terhubung ke internet. Periksa koneksi lalu coba lagi.',
+      );
+    } on TimeoutException {
+      throw const KosRepositoryException(
+        'Koneksi ke server terlalu lama. Silakan coba lagi.',
+      );
+    } on Exception {
+      throw const KosRepositoryException(
+        'Terjadi kesalahan saat menghapus kos. Silakan coba lagi.',
+      );
+    }
+  }
+
+  String _mapPostgrestException(PostgrestException error, String fallback) {
+    if (error.code == '42501') {
+      return 'Anda tidak memiliki izin untuk melakukan tindakan ini.';
+    }
+    if (error.code == '23514') {
+      return 'Data yang dikirim tidak sesuai aturan validasi.';
+    }
+    if (error.code == '22P02') {
+      return 'ID kos tidak valid.';
+    }
+    return '$fallback Silakan coba lagi.';
   }
 }
