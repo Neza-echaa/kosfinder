@@ -5,6 +5,7 @@ import '../providers/kos_provider.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/error_state.dart';
 import '../widgets/kos_card.dart';
+import 'about_screen.dart';
 import 'kos_detail_screen.dart';
 
 /// Halaman awal aplikasi yang menampilkan daftar kos publik tanpa login (`US01`).
@@ -32,6 +33,19 @@ class _KosListScreenState extends State<KosListScreen> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('KosFinder'),
+        actions: [
+          IconButton(
+            tooltip: 'Tentang',
+            icon: const Icon(Icons.info_outline),
+            onPressed: () {
+              Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => const AboutScreen(),
+                ),
+              );
+            },
+          ),
+        ],
       ),
       body: _buildBody(provider),
     );
