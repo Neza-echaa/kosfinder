@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../providers/auth_provider.dart';
+import 'my_kos_screen.dart';
 
 /// Halaman autentikasi pemilik kos dengan mode Masuk dan Daftar (`US04`).
 class AuthScreen extends StatefulWidget {
@@ -108,7 +109,11 @@ class _AuthScreenState extends State<AuthScreen> {
           ),
         ),
       );
-    Navigator.of(context).pop(true);
+    Navigator.of(context).pushReplacement(
+      MaterialPageRoute(
+        builder: (_) => const MyKosScreen(),
+      ),
+    );
   }
 
   @override

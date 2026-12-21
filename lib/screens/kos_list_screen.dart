@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../providers/auth_provider.dart';
 import '../providers/kos_provider.dart';
 import '../utils/formatters.dart';
 import '../widgets/empty_state.dart';
@@ -10,6 +11,7 @@ import '../widgets/kos_card.dart';
 import 'about_screen.dart';
 import 'auth_screen.dart';
 import 'kos_detail_screen.dart';
+import 'my_kos_screen.dart';
 
 /// Halaman awal aplikasi yang menampilkan daftar kos publik tanpa login (`US01`),
 /// lengkap dengan pencarian dan filter (`US02`).
@@ -69,18 +71,22 @@ class _KosListScreenState extends State<KosListScreen> {
   @override
   Widget build(BuildContext context) {
     final provider = context.watch<KosProvider>();
+    final isAuthenticated = context.watch<AuthProvider>().isAuthenticated;
 
     return Scaffold(
       appBar: AppBar(
         title: const Text('KosFinder'),
         actions: [
           IconButton(
-            tooltip: 'Pemilik',
-            icon: const Icon(Icons.person_outline),
+            tooltip: isAuthenticated ? 'Kos Saya' : 'Pemilik',
+            icon: Icon(
+              isAuthenticated ? Icons.person : Icons.person_outline,
+            ),
             onPressed: () {
               Navigator.of(context).push(
                 MaterialPageRoute(
-                  builder: (_) => const AuthScreen(),
+                  builder: (_) =>
+                      isAuthenticated ? const MyKosScreen() : const AuthScreen(),
                 ),
               );
             },
