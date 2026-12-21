@@ -356,6 +356,53 @@ class KosRepository {
     }
   }
 
+  /// Memperbarui sisa kamar kos milik sendiri secara cepat (`US06-AC1`, `US06-AC2`, `US06-AC3`).
+  ///
+  /// Melempar [KosRepositoryException] bila nilai `< 0`, ID kosong, gagal koneksi,
+  /// atau server mengembalikan 0 baris (ditolak RLS / kos tidak ditemukan).
+  Future<Kos> updateAvailableRooms(String id, int availableRooms) async {
+    final trimmedId = id.trim();
+    if (trimmedId.isEmpty) {
+      throw const KosRepositoryException('ID kos tidak valid.');
+    }
+    if (availableRooms < 0) {
+      throw const KosRepositoryException(
+        'Sisa kamar tidak boleh kurang dari 0.',
+      );
+    }
+
+    try {
+      final row = await _ownerDataSource.updateKosRow(
+        trimmedId,
+        {'available_rooms': availableRooms},
+      );
+      if (row == null) {
+        throw const KosRepositoryException(
+          'Kos tidak ditemukan atau Anda tidak memiliki izin untuk mengubah kos ini.',
+        );
+      }
+      return Kos.fromJson(row);
+    } on KosRepositoryException {
+      rethrow;
+    } on PostgrestException catch (e) {
+      throw KosRepositoryException(
+        _mapPostgrestException(e, 'Gagal memperbarui sisa kamar.'),
+      );
+    } on SocketException {
+      throw const KosRepositoryException(
+        'Tidak dapat terhubung ke internet. Periksa koneksi lalu coba lagi.',
+      );
+    } on TimeoutException {
+      throw const KosRepositoryException(
+        'Koneksi ke server terlalu lama. Silakan coba lagi.',
+      );
+    } on Exception {
+      throw const KosRepositoryException(
+        'Terjadi kesalahan saat memperbarui sisa kamar. Silakan coba lagi.',
+      );
+    }
+  }
+
   /// Menghapus permanen kos milik sendiri (`US07-AC1`, `US07-AC3`).
   ///
   /// Melempar [KosRepositoryException] bila server mengembalikan 0 baris

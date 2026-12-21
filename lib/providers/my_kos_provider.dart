@@ -94,6 +94,32 @@ class MyKosProvider extends ChangeNotifier {
     }
   }
 
+  /// Memperbarui sisa kamar kos milik sendiri secara cepat (`US06-AC1`, `US06-AC2`, `US06-AC3`).
+  ///
+  /// Mengembalikan data kos terbaru atau `null` bila validasi/jaringan/RLS gagal.
+  Future<Kos?> updateAvailableRooms(String id, int availableRooms) async {
+    _isSubmitting = true;
+    _actionErrorMessage = null;
+    notifyListeners();
+
+    try {
+      final updated =
+          await _repository.updateAvailableRooms(id, availableRooms);
+      _items = _items.map((item) => item.id == id ? updated : item).toList();
+      return updated;
+    } on KosRepositoryException catch (e) {
+      _actionErrorMessage = e.message;
+      return null;
+    } on Exception {
+      _actionErrorMessage =
+          'Terjadi kesalahan saat memperbarui sisa kamar. Silakan coba lagi.';
+      return null;
+    } finally {
+      _isSubmitting = false;
+      notifyListeners();
+    }
+  }
+
   /// Menghapus permanen kos milik sendiri; mengembalikan `true` bila berhasil.
   Future<bool> deleteKos(String id) async {
     _isSubmitting = true;

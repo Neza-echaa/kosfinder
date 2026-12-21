@@ -48,6 +48,15 @@ class _FakeOwnerKosDataSource implements OwnerKosDataSource {
     if (error != null) throw error!;
     if (returnNullOnMutate) return null;
     lastPayload = payload;
+    final existingIndex = rows.indexWhere((row) => row['id'] == id);
+    if (existingIndex != -1) {
+      final merged = {
+        ...rows[existingIndex],
+        ...payload,
+      };
+      rows[existingIndex] = merged;
+      return merged;
+    }
     return {
       'id': id,
       'owner_id': 'owner-1',
@@ -280,6 +289,84 @@ void main() {
       expect(await provider.deleteKos('kos-1'), isFalse);
       expect(provider.actionErrorMessage, contains('internet'));
       expect(provider.items, hasLength(1));
+    });
+  });
+
+  group('MyKosProvider.updateAvailableRooms (US06-AC1, US06-AC2, US06-AC3)', () {
+    test('berhasil memperbarui sisa kamar ke 0 (Penuh) dan kembali ke > 0', () async {
+      final fake = _FakeOwnerKosDataSource(
+        rows: [_sampleRow(id: 'kos-1', availableRooms: 2)],
+      );
+      final provider = MyKosProvider(
+        repository: KosRepository(ownerDataSource: fake),
+      );
+      await provider.loadMyKos('owner-1');
+
+      final toZero = await provider.updateAvailableRooms('kos-1', 0);
+      expect(toZero, isNotNull);
+      expect(fake.lastPayload, {'available_rooms': 0});
+      expect(provider.items.first.availableRooms, 0);
+      expect(provider.items.first.isFull, isTrue);
+      expect(provider.actionErrorMessage, isNull);
+
+      final toThree = await provider.updateAvailableRooms('kos-1', 3);
+      expect(toThree, isNotNull);
+      expect(fake.lastPayload, {'available_rooms': 3});
+      expect(provider.items.first.availableRooms, 3);
+      expect(provider.items.first.isFull, isFalse);
+    });
+
+    test('menolak nilai < 0 dan ID kosong tanpa memanggil backend', () async {
+      final fake = _FakeOwnerKosDataSource(
+        rows: [_sampleRow(id: 'kos-1', availableRooms: 2)],
+      );
+      final provider = MyKosProvider(
+        repository: KosRepository(ownerDataSource: fake),
+      );
+      await provider.loadMyKos('owner-1');
+
+      expect(await provider.updateAvailableRooms('kos-1', -1), isNull);
+      expect(provider.actionErrorMessage, contains('kurang dari 0'));
+      expect(fake.lastPayload, isNull);
+      expect(provider.items.first.availableRooms, 2);
+
+      expect(await provider.updateAvailableRooms('   ', 1), isNull);
+      expect(provider.actionErrorMessage, contains('ID kos tidak valid'));
+      expect(fake.lastPayload, isNull);
+    });
+
+    test('menolak respons 0 baris (RLS), kode 42501, dan menangani gagal koneksi', () async {
+      final fake = _FakeOwnerKosDataSource(
+        rows: [_sampleRow(id: 'kos-1', availableRooms: 2)],
+        returnNullOnMutate: true,
+      );
+      final provider = MyKosProvider(
+        repository: KosRepository(ownerDataSource: fake),
+      );
+      await provider.loadMyKos('owner-1');
+
+      expect(await provider.updateAvailableRooms('kos-1', 0), isNull);
+      expect(provider.actionErrorMessage, contains('tidak memiliki izin'));
+      expect(provider.items.first.availableRooms, 2);
+
+      fake.returnNullOnMutate = false;
+      fake.error = const PostgrestException(
+        message: 'permission denied',
+        code: '42501',
+      );
+      expect(await provider.updateAvailableRooms('kos-1', 0), isNull);
+      expect(provider.actionErrorMessage, contains('tidak memiliki izin'));
+      expect(provider.items.first.availableRooms, 2);
+
+      fake.error = const SocketException('Offline');
+      expect(await provider.updateAvailableRooms('kos-1', 0), isNull);
+      expect(provider.actionErrorMessage, contains('internet'));
+      expect(provider.items.first.availableRooms, 2);
+
+      fake.error = TimeoutException('Timeout');
+      expect(await provider.updateAvailableRooms('kos-1', 0), isNull);
+      expect(provider.actionErrorMessage, contains('terlalu lama'));
+      expect(provider.items.first.availableRooms, 2);
     });
   });
 }
