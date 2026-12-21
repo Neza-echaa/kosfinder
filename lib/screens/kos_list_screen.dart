@@ -5,6 +5,7 @@ import '../providers/kos_provider.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/error_state.dart';
 import '../widgets/kos_card.dart';
+import 'kos_detail_screen.dart';
 
 /// Halaman awal aplikasi yang menampilkan daftar kos publik tanpa login (`US01`).
 class KosListScreen extends StatefulWidget {
@@ -70,7 +71,16 @@ class _KosListScreenState extends State<KosListScreen> {
         separatorBuilder: (_, _) => const SizedBox(height: 12),
         itemBuilder: (context, index) {
           final kos = provider.items[index];
-          return KosCard(kos: kos);
+          return KosCard(
+            kos: kos,
+            onTap: () {
+              Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => KosDetailScreen(kosId: kos.id),
+                ),
+              );
+            },
+          );
         },
       ),
     );
