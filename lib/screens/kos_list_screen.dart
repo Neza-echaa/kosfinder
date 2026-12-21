@@ -241,12 +241,14 @@ class _KosListScreenState extends State<KosListScreen> {
           final kos = provider.items[index];
           return KosCard(
             kos: kos,
-            onTap: () {
-              Navigator.of(context).push(
+            onTap: () async {
+              await Navigator.of(context).push(
                 MaterialPageRoute(
                   builder: (_) => KosDetailScreen(kosId: kos.id),
                 ),
               );
+              if (!mounted) return;
+              await provider.loadPublicKos();
             },
           );
         },

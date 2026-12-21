@@ -18,6 +18,7 @@ class _InMemoryKosDataSource implements KosDataSource, OwnerKosDataSource {
       : rows = List<Map<String, dynamic>>.from(initialRows ?? const []);
 
   final List<Map<String, dynamic>> rows;
+  Exception? updateError;
   Exception? deleteError;
   int _nextId = 1;
 
@@ -56,6 +57,7 @@ class _InMemoryKosDataSource implements KosDataSource, OwnerKosDataSource {
     String id,
     Map<String, dynamic> payload,
   ) async {
+    if (updateError != null) throw updateError!;
     final index = rows.indexWhere((row) => row['id'] == id);
     if (index == -1) return null;
     final updated = {
@@ -409,6 +411,117 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('Coba Lagi'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'T18 kontrol cepat - / + sisa kamar menyinkronkan badge Penuh di Kos Saya, KosListScreen, dan KosDetailScreen',
+    (tester) async {
+      final ds = _InMemoryKosDataSource(
+        initialRows: [_sampleRow(id: 'kos-1', name: 'Kos Melati', availableRooms: 1)],
+      );
+      final fakeAuth = _FakeAuthDataSource(
+        currentOwner: const OwnerProfile(id: 'owner-1', name: 'Ibu Sari'),
+      );
+
+      await tester.pumpWidget(
+        MyApp(
+          kosRepository: KosRepository(dataSource: ds, ownerDataSource: ds),
+          authRepository: AuthRepository(dataSource: fakeAuth),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Buka Kos Saya & turunkan sisa kamar 1 -> 0
+      await tester.tap(find.byTooltip('Kos Saya'));
+      await tester.pumpAndSettle();
+      expect(find.text('Sisa 1 kamar'), findsOneWidget);
+      expect(find.text('Penuh'), findsNothing);
+
+      await _tapVisible(tester, find.byTooltip('Kurangi sisa kamar'));
+      expect(find.text('Penuh'), findsOneWidget);
+      expect(find.text('Kos "Kos Melati" ditandai Penuh.'), findsOneWidget);
+
+      // Tombol - harus nonaktif saat sisa kamar sudah 0
+      final minusButton = tester.widget<IconButton>(
+        find.widgetWithIcon(IconButton, Icons.remove_circle_outline),
+      );
+      expect(minusButton.onPressed, isNull);
+
+      // Kembali ke daftar publik -> pastikan badge Penuh tampil
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.text('Penuh'), findsOneWidget);
+
+      // Buka detail -> pastikan badge Penuh tampil
+      await tester.tap(find.text('Kos Melati'));
+      await tester.pumpAndSettle();
+      expect(find.text('Penuh'), findsOneWidget);
+      expect(find.text('0 kamar tersedia'), findsOneWidget);
+
+      // Kembali ke daftar -> Kos Saya -> naikkan 0 -> 1
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Kos Saya'));
+      await tester.pumpAndSettle();
+
+      await _tapVisible(tester, find.byTooltip('Tambah sisa kamar'));
+      expect(find.text('Penuh'), findsNothing);
+      expect(find.text('Sisa 1 kamar'), findsOneWidget);
+      expect(
+        find.text('Sisa kamar "Kos Melati" diperbarui menjadi 1.'),
+        findsOneWidget,
+      );
+
+      // Kembali ke daftar & buka detail -> badge Penuh hilang
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.text('Penuh'), findsNothing);
+      expect(find.text('Sisa 1 kamar'), findsOneWidget);
+
+      await tester.tap(find.text('Kos Melati'));
+      await tester.pumpAndSettle();
+      expect(find.text('Penuh'), findsNothing);
+      expect(find.text('1 kamar tersedia'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'T18 gagal update cepat sisa kamar saat offline menampilkan SnackBar error dan Coba Lagi',
+    (tester) async {
+      final ds = _InMemoryKosDataSource(
+        initialRows: [_sampleRow(id: 'kos-1', name: 'Kos Melati', availableRooms: 2)],
+      )..updateError = const SocketException('Offline');
+      final fakeAuth = _FakeAuthDataSource(
+        currentOwner: const OwnerProfile(id: 'owner-1', name: 'Ibu Sari'),
+      );
+
+      await tester.pumpWidget(
+        MyApp(
+          kosRepository: KosRepository(dataSource: ds, ownerDataSource: ds),
+          authRepository: AuthRepository(dataSource: fakeAuth),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byTooltip('Kos Saya'));
+      await tester.pumpAndSettle();
+
+      await _tapVisible(tester, find.byTooltip('Kurangi sisa kamar'));
+      expect(find.text('Sisa 2 kamar'), findsOneWidget);
+      expect(
+        find.text(
+          'Tidak dapat terhubung ke internet. Periksa koneksi lalu coba lagi.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Coba Lagi'), findsOneWidget);
+
+      // Pulihkan koneksi lalu ketuk Coba Lagi
+      ds.updateError = null;
+      await tester.tap(find.text('Coba Lagi'));
+      await tester.pumpAndSettle();
+      expect(find.text('Sisa 1 kamar'), findsOneWidget);
     },
   );
 }

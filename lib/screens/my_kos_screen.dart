@@ -39,6 +39,55 @@ class _MyKosScreenState extends State<MyKosScreen> {
     await context.read<KosProvider>().loadPublicKos();
   }
 
+  Future<void> _refreshPublicAndDetail(String kosId) async {
+    if (!mounted) return;
+    final kosProvider = context.read<KosProvider>();
+    await kosProvider.loadPublicKos();
+    if (!mounted) return;
+    if (kosProvider.selectedKos?.id == kosId) {
+      await kosProvider.loadKosDetail(kosId);
+    }
+  }
+
+  Future<void> _updateAvailableRooms(Kos kos, int newRooms) async {
+    if (newRooms < 0) return;
+    final myKosProvider = context.read<MyKosProvider>();
+    if (myKosProvider.isSubmitting) return;
+
+    final updated = await myKosProvider.updateAvailableRooms(kos.id, newRooms);
+    if (!mounted) return;
+
+    final messenger = ScaffoldMessenger.of(context)..hideCurrentSnackBar();
+    if (updated == null) {
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            myKosProvider.actionErrorMessage ??
+                'Gagal memperbarui sisa kamar. Silakan coba lagi.',
+          ),
+          action: SnackBarAction(
+            label: 'Coba Lagi',
+            onPressed: () => _updateAvailableRooms(kos, newRooms),
+          ),
+        ),
+      );
+      return;
+    }
+
+    await _refreshPublicAndDetail(kos.id);
+    if (!mounted) return;
+
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(
+          updated.isFull
+              ? 'Kos "${kos.name}" ditandai Penuh.'
+              : 'Sisa kamar "${kos.name}" diperbarui menjadi ${updated.availableRooms}.',
+        ),
+      ),
+    );
+  }
+
   Future<void> _handleLogout() async {
     final authProvider = context.read<AuthProvider>();
     if (authProvider.isLoading) return;
@@ -296,28 +345,85 @@ class _MyKosScreenState extends State<MyKosScreen> {
                       kos: kos,
                       onTap: () => _openEditForm(kos),
                     ),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.end,
-                      children: [
-                        TextButton.icon(
-                          onPressed: myKosProvider.isSubmitting
-                              ? null
-                              : () => _openEditForm(kos),
-                          icon: const Icon(Icons.edit_outlined, size: 18),
-                          label: const Text('Edit'),
-                        ),
-                        const SizedBox(width: 4),
-                        TextButton.icon(
-                          style: TextButton.styleFrom(
-                            foregroundColor: colorScheme.error,
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      child: Wrap(
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: 8,
+                        children: [
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                'Kamar:',
+                                style: theme.textTheme.labelLarge?.copyWith(
+                                  color: colorScheme.onSurfaceVariant,
+                                ),
+                              ),
+                              IconButton(
+                                tooltip: 'Kurangi sisa kamar',
+                                visualDensity: VisualDensity.compact,
+                                icon: const Icon(Icons.remove_circle_outline),
+                                onPressed: (myKosProvider.isSubmitting ||
+                                        kos.availableRooms <= 0)
+                                    ? null
+                                    : () => _updateAvailableRooms(
+                                          kos,
+                                          kos.availableRooms - 1,
+                                        ),
+                              ),
+                              ConstrainedBox(
+                                constraints: const BoxConstraints(minWidth: 20),
+                                child: Text(
+                                  '${kos.availableRooms}',
+                                  textAlign: TextAlign.center,
+                                  style: theme.textTheme.titleSmall?.copyWith(
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              ),
+                              IconButton(
+                                tooltip: 'Tambah sisa kamar',
+                                visualDensity: VisualDensity.compact,
+                                icon: const Icon(Icons.add_circle_outline),
+                                onPressed: myKosProvider.isSubmitting
+                                    ? null
+                                    : () => _updateAvailableRooms(
+                                          kos,
+                                          kos.availableRooms + 1,
+                                        ),
+                              ),
+                            ],
                           ),
-                          onPressed: myKosProvider.isSubmitting
-                              ? null
-                              : () => _confirmAndDelete(kos),
-                          icon: const Icon(Icons.delete_outline, size: 18),
-                          label: const Text('Hapus'),
-                        ),
-                      ],
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              TextButton.icon(
+                                onPressed: myKosProvider.isSubmitting
+                                    ? null
+                                    : () => _openEditForm(kos),
+                                icon: const Icon(Icons.edit_outlined, size: 18),
+                                label: const Text('Edit'),
+                              ),
+                              const SizedBox(width: 4),
+                              TextButton.icon(
+                                style: TextButton.styleFrom(
+                                  foregroundColor: colorScheme.error,
+                                ),
+                                onPressed: myKosProvider.isSubmitting
+                                    ? null
+                                    : () => _confirmAndDelete(kos),
+                                icon: const Icon(
+                                  Icons.delete_outline,
+                                  size: 18,
+                                ),
+                                label: const Text('Hapus'),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
                     ),
                   ],
                 ),
