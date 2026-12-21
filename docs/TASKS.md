@@ -21,7 +21,7 @@ Urutan task disusun per **vertical slice** mengacu pada [PRD.md](PRD.md), [ARCHI
 | ID | Tujuan | Story & AC | File yang Boleh Diubah | Cara Menguji | Status |
 |---|---|---|---|---|---|
 | T08 | Tambah logika pencarian teks bebas (case-insensitive), filter harga maks, filter fasilitas logika `DAN`, dan reset filter di `KosProvider` | US02; US02-AC1, US02-AC2, US02-AC3 | `lib/providers/kos_provider.dart`, `test/providers/kos_provider_test.dart` | Unit test pencarian area/alamat/nama, kombinasi harga + beberapa fasilitas `DAN`, dan hasil kosong | Selesai |
-| T09 | Tambah kolom pencarian dan bottom-sheet filter (harga maks & 6 chip fasilitas + reset) di `KosListScreen` | US02; US02-AC1, US02-AC2, US02-AC3 | `lib/screens/kos_list_screen.dart`, `lib/widgets/filter_sheet.dart` | Jalankan di RMX3063: uji huruf besar/kecil, filter harga & banyak fasilitas, hasil kosong `"Belum ada kos ditemukan"`, dan offline | Belum |
+| T09 | Tambah kolom pencarian dan bottom-sheet filter (harga maks & 6 chip fasilitas + reset) di `KosListScreen` | US02; US02-AC1, US02-AC2, US02-AC3 | `lib/screens/kos_list_screen.dart`, `lib/widgets/filter_sheet.dart` | Jalankan di RMX3063: uji huruf besar/kecil, filter harga & banyak fasilitas, hasil kosong `"Belum ada kos ditemukan"`, dan offline | Selesai |
 
 ## Slice 3 — Login Pemilik
 *Hasil slice:* Aplikasi bisa dijalankan; pemilik dapat daftar, masuk ke halaman `"Kos Saya"`, dan keluar (*logout*).
